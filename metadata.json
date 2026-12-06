@@ -1,0 +1,6 @@
+{
+  "name": "StylishText",
+  "description": "Ubah teks biasa jadi teks keren untuk WhatsApp, Instagram, dan TikTok. Gratis dan mudah digunakan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
