@@ -4,12 +4,15 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.example.data.CopyHistoryItem
+import com.example.data.PreviewTextSize
 import com.example.data.ThemePreferencesRepository
 import com.example.domain.FontStyleItem
-import com.example.domain.RepeatSeparator
+import com.example.domain.RepeatShape
 import com.example.domain.UnicodeFontConverter
 import com.example.domain.WordRepeaterEngine
 import com.example.domain.WordRepeaterResult
+import com.example.notifications.LocalReminderScheduler
 import com.example.ui.theme.AppThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,62 +29,51 @@ import kotlinx.coroutines.withContext
 
 data class StyleFontUiState(
     val inputText: String = "",
-    val isPreviewSample: Boolean = true,
     val styles: List<FontStyleItem> = emptyList(),
 )
 
 data class WordRepeaterUiState(
     val wordInput: String = "",
-    val countInput: String = "5",
-    val separator: RepeatSeparator = RepeatSeparator.ENTER,
-    val useNumbering: Boolean = false,
-    val result: WordRepeaterResult = WordRepeaterResult("", 0, 0),
-    val isClampedToMax: Boolean = false,
+    val limitInput: String = WordRepeaterEngine.DEFAULT_LIMIT.toString(),
+    val selectedShape: RepeatShape = RepeatShape.NORMAL,
+    val result: WordRepeaterResult = WordRepeaterResult("", 0, 0, 0),
 )
 
 class StylishTextViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val themeRepository = ThemePreferencesRepository(application.applicationContext)
+    private val preferencesRepository = ThemePreferencesRepository(application.applicationContext)
     private val sampleText = application.getString(R.string.style_font_sample_text)
 
-    val themeMode: StateFlow<AppThemeMode> = themeRepository.themeModeFlow
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = AppThemeMode.LIGHT_SOFT,
-        )
+    val themeMode: StateFlow<AppThemeMode> = preferencesRepository.themeModeFlow
+    val previewTextSize: StateFlow<PreviewTextSize> = preferencesRepository.previewTextSizeFlow
+    val favoriteStyleIds: StateFlow<Set<String>> = preferencesRepository.favoriteStyleIdsFlow
+    val copyHistory: StateFlow<List<CopyHistoryItem>> = preferencesRepository.copyHistoryFlow
+    val notificationsEnabled: StateFlow<Boolean> = preferencesRepository.notificationsEnabledFlow
 
-    private val _styleInput = MutableStateFlow("")
     private val _styleFontState = MutableStateFlow(
         StyleFontUiState(
             inputText = "",
-            isPreviewSample = true,
             styles = UnicodeFontConverter.generateAllStyles(sampleText),
         ),
     )
     val styleFontState: StateFlow<StyleFontUiState> = _styleFontState.asStateFlow()
 
     private val _wordInput = MutableStateFlow("")
-    private val _countInput = MutableStateFlow("5")
-    private val _separator = MutableStateFlow(RepeatSeparator.ENTER)
-    private val _useNumbering = MutableStateFlow(false)
-    private val _repeaterResult = MutableStateFlow(WordRepeaterResult("", 0, 0))
+    private val _limitInput = MutableStateFlow(WordRepeaterEngine.DEFAULT_LIMIT.toString())
+    private val _selectedShape = MutableStateFlow(RepeatShape.NORMAL)
+    private val _repeaterResult = MutableStateFlow(WordRepeaterResult("", 0, 0, 0))
 
     val wordRepeaterState: StateFlow<WordRepeaterUiState> = combine(
         _wordInput,
-        _countInput,
-        _separator,
-        _useNumbering,
+        _limitInput,
+        _selectedShape,
         _repeaterResult,
-    ) { word, countStr, sep, numbering, result ->
-        val rawCount = countStr.toIntOrNull() ?: 0
+    ) { word, limitStr, shape, result ->
         WordRepeaterUiState(
             wordInput = word,
-            countInput = countStr,
-            separator = sep,
-            useNumbering = numbering,
+            limitInput = limitStr,
+            selectedShape = shape,
             result = result,
-            isClampedToMax = rawCount > WordRepeaterEngine.MAX_REPEAT_COUNT,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -95,75 +87,92 @@ class StylishTextViewModel(application: Application) : AndroidViewModel(applicat
     private var repeatJob: Job? = null
 
     fun onStyleInputChange(newText: String) {
-        _styleInput.value = newText
-        val isSample = newText.isEmpty()
-        val effectiveText = if (isSample) sampleText else newText
+        val effectiveText = newText.ifEmpty { sampleText }
         _styleFontState.value = StyleFontUiState(
             inputText = newText,
-            isPreviewSample = isSample,
             styles = UnicodeFontConverter.generateAllStyles(effectiveText),
         )
     }
 
-    fun clearStyleInput() {
-        onStyleInputChange("")
-    }
-
     fun onRepeaterWordChange(newWord: String) {
         _wordInput.value = newWord
-        recomputeRepeatedOutput()
     }
 
-    fun onRepeaterCountChange(newCountRaw: String) {
-        val digitsOnly = newCountRaw.filter { it.isDigit() }.take(5)
-        _countInput.value = digitsOnly
-        recomputeRepeatedOutput()
+    fun onRepeaterLimitChange(newLimitRaw: String) {
+        val digitsOnly = newLimitRaw.filter { it.isDigit() }.take(5)
+        _limitInput.value = digitsOnly
     }
 
-    fun adjustRepeaterCount(delta: Int) {
-        val current = _countInput.value.toIntOrNull() ?: 0
-        val next = (current + delta).coerceIn(1, WordRepeaterEngine.MAX_REPEAT_COUNT)
-        _countInput.value = next.toString()
-        recomputeRepeatedOutput()
+    fun onShapeSelected(shape: RepeatShape) {
+        _selectedShape.value = shape
+        if (_repeaterResult.value.output.isNotEmpty() && _wordInput.value.isNotEmpty()) {
+            generateRepeatedOutput()
+        }
     }
 
-    fun onSeparatorSelected(separator: RepeatSeparator) {
-        _separator.value = separator
-        recomputeRepeatedOutput()
-    }
-
-    fun onUseNumberingChanged(enabled: Boolean) {
-        _useNumbering.value = enabled
-        recomputeRepeatedOutput()
-    }
-
-    fun clearWordRepeater() {
-        _wordInput.value = ""
-        _countInput.value = "5"
-        _separator.value = RepeatSeparator.ENTER
-        _useNumbering.value = false
-        _repeaterResult.value = WordRepeaterResult("", 0, 0)
-    }
-
-    private fun recomputeRepeatedOutput() {
-        val word = _wordInput.value
-        val count = _countInput.value.toIntOrNull() ?: 0
-        val sep = _separator.value
-        val numbering = _useNumbering.value
+    fun generateRepeatedOutput(): Boolean {
+        val text = _wordInput.value
+        if (text.isEmpty()) {
+            return false
+        }
+        val limit = (_limitInput.value.toIntOrNull() ?: WordRepeaterEngine.DEFAULT_LIMIT)
+            .coerceIn(1, WordRepeaterEngine.MAX_REPEAT_COUNT)
+        _limitInput.value = limit.toString()
+        val shape = _selectedShape.value
 
         repeatJob?.cancel()
         repeatJob = viewModelScope.launch {
             val result = withContext(Dispatchers.Default) {
-                WordRepeaterEngine.repeat(word, count, sep, numbering)
+                WordRepeaterEngine.repeatWithShape(
+                    text = text,
+                    limit = limit,
+                    shape = shape,
+                    newLine = true,
+                )
             }
             _repeaterResult.value = result
         }
+        return true
+    }
+
+    fun resetWordRepeater() {
+        repeatJob?.cancel()
+        _wordInput.value = ""
+        _limitInput.value = WordRepeaterEngine.DEFAULT_LIMIT.toString()
+        _repeaterResult.value = WordRepeaterResult("", 0, 0, 0)
     }
 
     fun setThemeMode(mode: AppThemeMode) {
-        viewModelScope.launch {
-            themeRepository.setThemeMode(mode)
+        preferencesRepository.setThemeMode(mode)
+    }
+
+    fun setPreviewTextSize(size: PreviewTextSize) {
+        preferencesRepository.setPreviewTextSize(size)
+    }
+
+    fun toggleFavoriteStyle(styleId: String) {
+        preferencesRepository.toggleFavoriteStyle(styleId)
+    }
+
+    fun recordCopyHistory(text: String, sourceLabel: String) {
+        preferencesRepository.addHistoryItem(text, sourceLabel)
+    }
+
+    fun clearCopyHistory() {
+        preferencesRepository.clearHistory()
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        preferencesRepository.setNotificationsEnabled(enabled)
+        if (enabled) {
+            LocalReminderScheduler.scheduleNextFromNow(getApplication())
+        } else {
+            LocalReminderScheduler.cancelAll(getApplication())
         }
+    }
+
+    fun ensureNotificationScheduleIfEnabled() {
+        LocalReminderScheduler.ensureScheduled(getApplication())
     }
 
     fun showToast(message: String) {

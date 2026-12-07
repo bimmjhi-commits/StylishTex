@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "StylishText"
+rootProject.name = "StylishKit"
 
 include(":app")

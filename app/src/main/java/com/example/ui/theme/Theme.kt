@@ -31,6 +31,11 @@ data class SoftAccentColors(
     val toastContent: Color,
     val headerGlowStart: Color,
     val headerGlowEnd: Color,
+    val themeToggleBg: Color,
+    val themeToggleIcon: Color,
+    val copySuccessBg: Color,
+    val copySuccessContent: Color,
+    val splashGlow: Color,
     val isDarkSoft: Boolean,
 )
 
@@ -42,6 +47,11 @@ val LocalSoftColors = staticCompositionLocalOf {
         toastContent = LightSoftSuccessText,
         headerGlowStart = Color(0xFFE7F0FF),
         headerGlowEnd = LightSoftBackground,
+        themeToggleBg = Color(0x2464748B),
+        themeToggleIcon = Color(0xFF334155),
+        copySuccessBg = Color(0xFF16A34A),
+        copySuccessContent = Color(0xFFFFFFFF),
+        splashGlow = Color(0x4D2A80F7),
         isDarkSoft = false,
     )
 }
@@ -128,6 +138,11 @@ fun StylishTextTheme(
             toastContent = DarkSoftSuccessText,
             headerGlowStart = Color(0xFF212D40),
             headerGlowEnd = DarkSoftBackground,
+            themeToggleBg = Color(0xFF2F3A4C),
+            themeToggleIcon = Color(0xFFFDE68A),
+            copySuccessBg = Color(0xFF22C55E),
+            copySuccessContent = Color(0xFFFFFFFF),
+            splashGlow = Color(0x5948AA77),
             isDarkSoft = true,
         )
     } else {
@@ -138,6 +153,11 @@ fun StylishTextTheme(
             toastContent = LightSoftSuccessText,
             headerGlowStart = Color(0xFFE6F0FF),
             headerGlowEnd = LightSoftBackground,
+            themeToggleBg = Color(0x2264748B),
+            themeToggleIcon = Color(0xFF334155),
+            copySuccessBg = Color(0xFF16A34A),
+            copySuccessContent = Color(0xFFFFFFFF),
+            splashGlow = Color(0x472A80F7),
             isDarkSoft = false,
         )
     }
